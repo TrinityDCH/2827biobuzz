@@ -227,7 +227,8 @@ public class AutoAim {
     public void addTelemetry(Telemetry t) {
         if (sol == null) return;
         t.addData("pose", "x %.1f  y %.1f  h %.1f°", loc.x, loc.y, Math.toDegrees(loc.headingRad));
-        t.addData("robot vel", "%.1f in/s  turn %.0f °/s", loc.speed(), Math.toDegrees(loc.omega));
+        t.addData("robot vel", "%.1f in/s  turn %.1f °/s", loc.speed(), Math.toDegrees(loc.omega));
+        t.addData("pinpoint", loc.status());
         t.addData("v along / across goal line", "%.1f / %.1f in/s", sol.vParallel, sol.vPerp);
         t.addData("dist real / virtual", "%.1f / %.1f in", sol.realDistance, sol.distance);
         t.addData("turret tgt / now / err", "%.1f / %.1f / %.2f°",

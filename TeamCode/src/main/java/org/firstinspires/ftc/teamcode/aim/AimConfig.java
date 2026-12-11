@@ -127,6 +127,15 @@ public class AimConfig {
      * push it straight forward, and see which velocity changes.
      */
     public static boolean PINPOINT_VEL_IS_FIELD_FRAME = true;
+    /**
+     * Heading-drift guard (PinpointLocalizer). The Pinpoint's heading comes from its gyro, which
+     * creeps slowly if its calibration is off. While the robot is clearly still (moving slower than
+     * STILL_MAX_SPEED_IN_S and turning slower than STILL_MAX_TURN_DPS) the heading is held and the
+     * turn rate reads 0, so the turret doesn't chase the creep. A real turn is far faster than this.
+     */
+    public static boolean HOLD_HEADING_WHEN_STILL = true;
+    public static double STILL_MAX_SPEED_IN_S = 1.0;
+    public static double STILL_MAX_TURN_DPS = 2.0;
 
     // ---------------------------------------------------------------- flywheel
     /** 6000 rpm bare motor (goBILDA 5203 1:1 or similar): 28 encoder ticks per motor rev. */
@@ -193,7 +202,20 @@ public class AimConfig {
     // 2026-12-09: 1.12 -> 1.06. The flywheel now has more mass and sags less, and 1.12 gave too much
     // power and too high an arc. 1.06 absorbs about a 5 % rpm drop per shot.
     // 2026-12-09 later: 1.06 -> 1.03 for a flatter arc (absorbs about a 3 % rpm drop per shot).
-    public static double SPEED_HEADROOM = 1.03;
+    public static double SPEED_HEADROOM = 1.03;   // only used if SPEED_HEADROOM_TABLE is empty
+    /**
+     * 2026-12-10: headroom vs distance {in, headroom}, linear between rows. More headroom = flatter
+     * arc AND more rpm sag absorbed per shot (the hood rises to make up for it). Simulated:
+     *   1.06 at 34 in: launch 70°, absorbs ~5 % sag (the hood is near its 74° max this close,
+     *                  so the arc stays steep here)
+     *   1.10 at 50 in: launch 62°, absorbs ~9 %
+     *   1.12 at 70 in: launch 54°, absorbs ~12 % (was 59° / 4 % with 1.03)
+     * Flatter = the ball is still rising at the goal, so the allowed long/short miss gets smaller;
+     * don't go much past 1.15.
+     */
+    public static double[][] SPEED_HEADROOM_TABLE = {
+            {34, 1.06}, {50, 1.10}, {70, 1.12}
+    };
     /**
      * 2026-12-09: true = shoot the flat (low) arc at the same rpm; the high arc was far too steep.
      * Example at 70 in out and 58 in up: low arc about 59 deg, high arc about 71 deg.
@@ -265,6 +287,7 @@ public class AimConfig {
     /**
      * The zone ends at the goal: the robot is out once its y is more than this past the goal's y
      * (0 = out as soon as robot y > goal y, i.e. y > 58 for the red goal).
+     * 2026-12-10: -13 = out once robot y > 45 (goal y 58 - 13).
      */
-    public static double ZONE_PAST_GOAL_Y_MARGIN_IN = 0.0;
+    public static double ZONE_PAST_GOAL_Y_MARGIN_IN = -13.0;
 }

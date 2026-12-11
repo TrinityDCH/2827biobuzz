@@ -34,6 +34,8 @@ public class Shooter {
         flywheel.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         flywheel.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         hood = HAS_ADJUSTABLE_HOOD ? hw.get(Servo.class, HOOD_SERVO) : null;
+        // On init the hood goes to servo position 0, so it can be re-zeroed (re-seat the horn there).
+        if (hood != null) hood.setPosition(0.0);
         battery = hw.voltageSensor.iterator().next();
     }
 

@@ -19,6 +19,10 @@ import java.util.List;
  * Left trigger: transfer runs in reverse (gate stays closed).
  * Left bumper: auto-aim off (turret holds, flywheel off), e.g. while intaking.
  * Back: re-zero heading if the Pinpoint has drifted (robot must face the field +x direction).
+ * B: odometry reset: park the robot on the reset spot, press B -> x, y = (54.5, 12.2), heading kept.
+ * Left stick button: turret re-zero: HOLD it (turret goes limp), turn the turret by hand to face
+ *        the robot's front, RELEASE -> that is turret angle 0.
+ * On INIT the hood servo goes to position 0 so it can be re-zeroed.
  *
  * Calibration (see AimCalibration): stand still at a spot and shoot.
  *   Dpad up / down     flywheel speed +/- 1 %   (short -> up, long -> down)
@@ -44,6 +48,10 @@ public class AutoAimTeleOp extends LinearOpMode {
     // Where the robot starts, same coordinates. Heading 0 = robot facing the field +x direction.
     // (7.0875, 8.75) = robot in the corner with its 17.5 in length along y, so it faces +y (90 deg).
     public static double START_X = 7.0875, START_Y = 8.75, START_HEADING_DEG = 90;
+    // B during the match: odometry x, y are reset to this spot (heading is kept).
+    public static double RESET_X = 54.5, RESET_Y = 12.2;
+    /** Left stick button must be held at least this long (s) to re-zero the turret (no accidental clicks). */
+    public static double TURRET_ZERO_HOLD_S = 0.3;
 
     private DcMotor fl, fr, bl, br;
     private Feeder feeder;
@@ -90,7 +98,8 @@ public class AutoAimTeleOp extends LinearOpMode {
 
         long last = System.nanoTime();
         boolean lastUp = false, lastDown = false, lastLeft = false, lastRight = false;
-        boolean lastY = false, lastA = false, lastX = false;
+        boolean lastY = false, lastA = false, lastX = false, lastB = false;
+        long turretZeroStart = 0;
         while (opModeIsActive()) {
             for (LynxModule hub : hubs) hub.clearBulkCache();
 
@@ -111,6 +120,27 @@ public class AutoAimTeleOp extends LinearOpMode {
             aim.update();
 
             if (gamepad1.back) aim.loc.setPose(aim.loc.x, aim.loc.y, 0);
+
+            // ---- B: robot is on the reset spot -> odometry x, y = (RESET_X, RESET_Y), heading kept
+            if (gamepad1.b && !lastB) {
+                aim.loc.setPose(RESET_X, RESET_Y, Math.toDegrees(aim.loc.headingRad));
+                calMsg = String.format("odometry reset to (%.1f, %.1f)", RESET_X, RESET_Y);
+            }
+            lastB = gamepad1.b;
+
+            // ---- Left stick button: HOLD = turret motor off so it can be turned by hand; line it up
+            //      facing the robot's front, then RELEASE = that is turret angle 0.
+            if (gamepad1.left_stick_button) {
+                if (turretZeroStart == 0) turretZeroStart = System.nanoTime();
+                aim.turret.goLimp();                       // overrides the power aim.update() just set
+            } else if (turretZeroStart != 0) {
+                if ((System.nanoTime() - turretZeroStart) * 1e-9 >= TURRET_ZERO_HOLD_S) {
+                    aim.turret.zeroHere(0);
+                    calMsg = "turret zeroed: facing front";
+                }
+                aim.turret.holdAgain();
+                turretZeroStart = 0;
+            }
 
             // ---- robot-centric mecanum (same math as "2827 Test Robot"). It does not use the
             //      Pinpoint heading, so the sticks drive the robot even if odometry is wrong.
@@ -141,7 +171,7 @@ public class AutoAimTeleOp extends LinearOpMode {
             telemetry.addData("CALIBRATE", "dist %.0f in | speed trim %+.0f%% | turret trim %+.1f° (total %+.1f°)",
                     aim.calibrationDistance(), (ShotModel.speedTrim - 1) * 100,
                     aim.turretTrimDeg, aim.turretOffsetDeg());
-            telemetry.addData("  keys", "dpad up/dn speed, left/rt turret, Y save, A reset, X delete, RB force fire");
+            telemetry.addData("  keys", "dpad up/dn speed, left/rt turret, Y save, A reset, X delete, RB force fire | B odo reset, hold L-stick turret zero");
             telemetry.addData("  last", calMsg);
             telemetry.addData("  SPEED_BIAS_TABLE", AimCalibration.asJava(AimConfig.SPEED_BIAS_TABLE));
             telemetry.addData("  TURRET_TRIM_TABLE", AimCalibration.asJava(AimConfig.TURRET_TRIM_TABLE));

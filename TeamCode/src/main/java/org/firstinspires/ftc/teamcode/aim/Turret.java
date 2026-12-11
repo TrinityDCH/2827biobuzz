@@ -53,7 +53,31 @@ public class Turret {
 
     /** Current turret angle relative to the robot, unwrapped (can be beyond +-180). */
     public double angleDeg() {
-        return TURRET_START_DEG + motor.getCurrentPosition() / ticksPerDeg();
+        return TURRET_START_DEG + zeroShiftDeg + motor.getCurrentPosition() / ticksPerDeg();
+    }
+
+    /** Added to the encoder angle by zeroHere(), so a re-zero doesn't need to reset the encoder. */
+    private double zeroShiftDeg = 0;
+
+    /**
+     * Driver re-zero: the turret is physically at angleDeg now (0 = facing the robot's front).
+     * The target moves there too, so the turret doesn't jump when control resumes.
+     */
+    public void zeroHere(double angleDeg) {
+        zeroShiftDeg += angleDeg - angleDeg();
+        targetDeg = angleDeg;
+        resetAimRate();
+    }
+
+    /** Motor off and free to turn by hand (FLOAT), e.g. while the driver lines the turret up. */
+    public void goLimp() {
+        motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+        motor.setPower(0);
+    }
+
+    /** Back to holding position (BRAKE) after goLimp(). */
+    public void holdAgain() {
+        motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
     }
 
     public double velocityDps() {

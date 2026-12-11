@@ -49,12 +49,43 @@ public class PinpointLocalizer {
         pinpoint.setEncoderResolution(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
         pinpoint.setEncoderDirections(GoBildaPinpointDriver.EncoderDirection.FORWARD,
                                       GoBildaPinpointDriver.EncoderDirection.FORWARD);
+        // Re-calibrate the gyro now. Without this the Pinpoint keeps the calibration it took at
+        // power-on, and if the robot was moving or bumped then, the heading creeps even when the
+        // robot is still. THE ROBOT MUST BE STILL DURING INIT (about half a second).
+        pinpoint.resetPosAndIMU();
+        long start = System.nanoTime();
+        sleepMs(300);
+        while ((System.nanoTime() - start) * 1e-9 < 1.0) {      // wait (max 1 s) until it is READY
+            pinpoint.update();
+            if (pinpoint.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY) break;
+            sleepMs(20);
+        }
+    }
+
+    private static void sleepMs(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /** Starting pose must be in the SAME field coordinates you use for the goal position. */
     public void setPose(double xIn, double yIn, double headingDeg) {
         pinpoint.setPosition(new Pose2D(DistanceUnit.INCH, xIn, yIn, AngleUnit.DEGREES, headingDeg));
+        headingTrimRad = 0;
+        wasStill = false;
     }
+
+    /** Pinpoint status, for telemetry (READY is good; anything else = check wiring / init). */
+    public String status() {
+        return String.valueOf(pinpoint.getDeviceStatus());
+    }
+
+    // heading-drift guard (see AimConfig HOLD_HEADING_WHEN_STILL)
+    private double headingTrimRad = 0;   // added to the Pinpoint heading
+    private boolean wasStill = false;
+    private double heldHeadingRad = 0;
 
     /** Call exactly once per loop, before anything that reads the pose. */
     public void update() {
@@ -62,7 +93,8 @@ public class PinpointLocalizer {
         Pose2D p = pinpoint.getPosition();
         x = p.getX(DistanceUnit.INCH);
         y = p.getY(DistanceUnit.INCH);
-        headingRad = p.getHeading(AngleUnit.RADIANS);
+        double rawHeading = p.getHeading(AngleUnit.RADIANS);
+        headingRad = ShotSolver.wrapRad(rawHeading + headingTrimRad);
 
         double rvx = pinpoint.getVelX(DistanceUnit.INCH);
         double rvy = pinpoint.getVelY(DistanceUnit.INCH);
@@ -76,6 +108,22 @@ public class PinpointLocalizer {
             vx = rvx * c - rvy * s;
             vy = rvx * s + rvy * c;
         }
+
+        // --- heading-drift guard: while clearly still, hold the heading and report no turning
+        boolean still = HOLD_HEADING_WHEN_STILL
+                && Math.hypot(vx, vy) < STILL_MAX_SPEED_IN_S
+                && Math.abs(Math.toDegrees(omega)) < STILL_MAX_TURN_DPS;
+        if (still) {
+            if (!wasStill) heldHeadingRad = headingRad;
+            headingTrimRad = ShotSolver.wrapRad(heldHeadingRad - rawHeading);
+            headingRad = heldHeadingRad;
+            omega = 0;
+        } else if (wasStill && Math.abs(headingTrimRad) > Math.toRadians(0.1)) {
+            // moving again: write the held heading back into the Pinpoint so its x / y tracking
+            // uses the corrected heading too (it moves the way the robot is really facing)
+            setPose(x, y, Math.toDegrees(headingRad));
+        }
+        wasStill = still;
 
         long now = System.nanoTime();
         if (lastNanos != 0) {

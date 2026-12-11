@@ -63,6 +63,12 @@ public class ShotModel {
         return interp(SPEED_BIAS_TABLE, distance) * speedTrim;
     }
 
+    /** Speed headroom over the minimum speed at this distance (AimConfig SPEED_HEADROOM_TABLE). */
+    public static double headroom(double distance) {
+        return SPEED_HEADROOM_TABLE.length == 0 ? SPEED_HEADROOM
+                : interp(SPEED_HEADROOM_TABLE, distance);
+    }
+
     public static double exitSpeedFromRpm(double wheelRpm, double distance) {
         return flywheelSurface(wheelRpm) * exitPerSurface() / speedBias(distance);
     }
@@ -161,7 +167,7 @@ public class ShotModel {
         double prefRad, vWant;
         if (HAS_ADJUSTABLE_HOOD) {
             // minimum speed to reach (d, dz) at all, then add headroom and take the low (flat) or high arc
-            vWant = minSpeed(d, dz) * SPEED_HEADROOM;
+            vWant = minSpeed(d, dz) * headroom(d);
             prefRad = solveAngle(vWant, d, dz, USE_LOW_ARC ? 0 : Math.PI / 2);   // low or high root
             // the arc needs more (or less) hood than we have: shoot at the limit and pick the speed for it
             double lo = Math.toRadians(HOOD_MIN_DEG), hi = Math.toRadians(HOOD_MAX_DEG);
@@ -195,7 +201,16 @@ public class ShotModel {
         p.launchDeg = Math.toDegrees(theta);
 
         // 4) where it lands at goal height, how long it flies, how steep it comes in
+        // The ball crosses goal height twice: rising and falling. The LOW arc reaches the goal while
+        // still rising, so use whichever crossing is nearest the goal (descent-only timing made every
+        // low-arc shot inside ~46 in look a foot long, and the robot never counted as in the zone).
         double t = descendTime(v, theta, dz);
+        if (!Double.isNaN(t)) {
+            double vy0 = v * Math.sin(theta);
+            double tUp = (vy0 - Math.sqrt(Math.max(0, vy0 * vy0 - 2.0 * G * dz))) / G;
+            double vxC = v * Math.cos(theta);
+            if (tUp > 0 && Math.abs(vxC * tUp - d) < Math.abs(vxC * t - d)) t = tUp;
+        }
         if (Double.isNaN(t)) {
             p.feasible = false;
             p.rangeMissIn = -d;   // never reaches goal height: treat as very short
@@ -226,10 +241,12 @@ public class ShotModel {
      * Vertical window (tilt 90): (HEIGHT/2 * cos(entry) - r) / sin(entry), flat entries best.
      */
     public static double allowedRangeMiss(double entryDeg) {
-        double e = Math.toRadians(ShotModel.clamp(entryDeg, 5, 90));
-        double hit = Math.sin(e + Math.toRadians(GOAL_OPENING_TILT_DEG));   // <= 0: hits the back
+        // entryDeg < 0 = the ball is still rising at the goal (low arc): same geometry, signed angle.
+        double e = Math.toRadians(ShotModel.clamp(entryDeg, -89, 90));
+        double hit = Math.sin(e + Math.toRadians(GOAL_OPENING_TILT_DEG));   // <= 0: misses the face
         if (hit <= 0.05) return 0;
-        double slack = (GOAL_OPENING_HEIGHT_IN / 2.0 * hit - BALL_DIAMETER_IN / 2.0) / Math.sin(e);
+        double sinE = Math.max(Math.abs(Math.sin(e)), Math.sin(Math.toRadians(5)));
+        double slack = (GOAL_OPENING_HEIGHT_IN / 2.0 * hit - BALL_DIAMETER_IN / 2.0) / sinE;
         return Math.max(0, slack) * MISS_BUDGET_FRACTION;
     }
 
