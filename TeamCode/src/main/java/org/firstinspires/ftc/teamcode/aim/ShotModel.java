@@ -60,7 +60,8 @@ public class ShotModel {
 
     /** Speed multiplier at this distance: SPEED_BIAS_TABLE x the live trim. */
     public static double speedBias(double distance) {
-        return interp(SPEED_BIAS_TABLE, distance) * speedTrim;
+        double table = SPEED_BIAS_TABLE.length == 0 ? 1.0 : interp(SPEED_BIAS_TABLE, distance);
+        return table * speedTrim;
     }
 
     /** Speed headroom over the minimum speed at this distance (AimConfig SPEED_HEADROOM_TABLE). */

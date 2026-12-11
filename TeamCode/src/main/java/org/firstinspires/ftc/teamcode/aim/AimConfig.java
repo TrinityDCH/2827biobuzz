@@ -166,7 +166,11 @@ public class AimConfig {
     // asks for MORE rpm). Short shots -> lower this; long shots -> raise it.
     // 2026-12-09 low arc: balls went well over at 0.55, so RAISED to 0.60 (about 8 % less rpm).
     // 2026-12-09 later: nearly all shots short at 0.60, so LOWERED to 0.57 (about 5 % more rpm).
-    public static double EXIT_SPEED_EFFICIENCY = 0.57;
+    // 2026-12-11: 0.57 -> 0.52. All the tuning above was done while the goal height was wrong (72 in
+    // instead of ~57.5), which the efficiency had been absorbing. With the right height, 0.57 left
+    // balls 8-10 in short (~7 % too slow); the height fix alone predicts 0.57 x 0.89 = 0.51.
+    // 2026-12-11 later: target rpm still a few % low, so 0.52 -> 0.50 (4 % more rpm).
+    public static double EXIT_SPEED_EFFICIENCY = 0.50;
     public static double FLYWHEEL_MAX_RPM = 6000.0;
     public static double FLYWHEEL_KV = 1.0 / 6000.0;  // power per wheel rpm at 12 V
     public static double FLYWHEEL_KP = 0.0008;        // power per rpm of error
@@ -225,14 +229,11 @@ public class AimConfig {
     /**
      * Empirical speed fudge vs distance. Drag and spin make the real ball fall short of the
      * no-drag math; tune each entry until shots from that distance land in the middle of the goal.
-     * Pairs of {distance in, multiplier}.
+     * Pairs of {distance in, multiplier}. Empty = 1.0 everywhere.
      */
-    // 2026-12-09: far shots (start corner, about 71 in) went over and close shots fell short, so
-    // far distances get less speed and close ones more. Starting guesses: tune each row.
-    // Over at that distance -> lower its value by 0.02; short -> raise it by 0.02.
-    public static double[][] SPEED_BIAS_TABLE = {
-            {24, 1.05}, {48, 1.00}, {72, 0.95}, {150, 0.95}
-    };
+    // 2026-12-11: cleared for a full retune (was {24, 1.05}, {48, 1.00}, {72, 0.95}, {150, 0.95}).
+    // Fill it from the TeleOp in TESTING mode (dpad + Y at each spot).
+    public static double[][] SPEED_BIAS_TABLE = {};
 
     // ---------------------------------------------------------------- calibration (AimCalibration)
     /**
@@ -263,12 +264,21 @@ public class AimConfig {
      * Tilt of the opening from horizontal: 0 = flat on top (ball drops in), 90 = vertical window
      * facing the robot (ball flies in sideways). The opening is assumed to face the robot, with its
      * top edge farther from the robot than its bottom edge.
-     * GOAL_Z in AutoAimTeleOp must be the height of the opening's CENTER.
+     * Goals.Z must be the height of the opening's CENTER.
      */
     public static double GOAL_OPENING_TILT_DEG = 60.0;
     public static double BALL_DIAMETER_IN = 3.0;
     /** Fraction of the theoretical slack we are willing to use (safety margin). */
     public static double MISS_BUDGET_FRACTION = 0.6;
+    /**
+     * Shot spacing (2026-12-11, from video: balls 0.2 s apart landed over / in / short because the
+     * flywheel sagged and the hood servo couldn't move fast enough to make up for it).
+     * The gate opens only while the flywheel is within FIRE_RPM_TOLERANCE_FRAC of its target AND has
+     * been for FIRE_SETTLE_S (so the hood has caught up). Each ball's sag closes the gate until the
+     * wheel recovers. If it never fires, the wheel can't get that close: raise the tolerance.
+     */
+    public static double FIRE_RPM_TOLERANCE_FRAC = 0.025;
+    public static double FIRE_SETTLE_S = 0.10;
 
     // ---------------------------------------------------------------- scoring zone
     /*
@@ -285,9 +295,10 @@ public class AimConfig {
     /** Below this speed (in/s) the robot counts as standing still: search along the line to the goal. */
     public static double ZONE_MIN_SPEED_IN_S = 3.0;
     /**
-     * The zone ends at the goal: the robot is out once its y is more than this past the goal's y
-     * (0 = out as soon as robot y > goal y, i.e. y > 58 for the red goal).
-     * 2026-12-10: -13 = out once robot y > 45 (goal y 58 - 13).
+     * The zone stops this far (in y) before the goal, on the side the robot shoots from:
+     *   goals 1 (y 55), shot from below: out once robot y > 55 - 10 = 45
+     *   goals 2 (y 89), shot from above: out once robot y < 89 + 10 = 99
+     * 0 = the zone runs right up to the goal's y.
      */
-    public static double ZONE_PAST_GOAL_Y_MARGIN_IN = -13.0;
+    public static double ZONE_GOAL_GAP_Y_IN = 10.0;
 }

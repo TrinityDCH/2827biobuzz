@@ -26,7 +26,7 @@ import org.firstinspires.ftc.robotcore.external.Telemetry;
  *  - Call init() in EVERY OpMode that uses it: static fields survive between OpModes, but the
  *    hardware objects from an earlier OpMode do not work any more.
  *  - Line the turret up on its zero mark before init(), as in the TeleOp.
- *  - The start pose must be in the same field coordinates as the goal (AutoAimTeleOp.RED_GOAL_X...).
+ *  - The start pose must be in the same field coordinates as the goal (Goals.java).
  *  - This reads the Pinpoint itself. If your path follower also uses the Pinpoint, both read the
  *    same position; just don't let the two set DIFFERENT start poses.
  *  - Bulk reads: if your OpMode sets LynxModule.BulkCachingMode.MANUAL, clear the cache
@@ -37,6 +37,16 @@ public final class AutoAimRunner {
     private static AutoAim aim;
     private static Feeder feeder;
     private static String calibrationMessage = "";
+    private static boolean isRed = true;
+
+    /**
+     * Aim at our alliance's goal 1 (y 55, shot from below; the default after init) or goal 2
+     * (y 89, shot from above). See Goals.java.
+     */
+    public static void setGoal(int goalNumber) {
+        check();
+        aim.setGoal(isRed, goalNumber);
+    }
 
     private AutoAimRunner() {}
 
@@ -55,8 +65,8 @@ public final class AutoAimRunner {
         aim = new AutoAim(hw);
         aim.loc.configure();
         aim.loc.setPose(startX, startY, startHeadingDeg);
-        if (red) aim.setGoal(AutoAimTeleOp.RED_GOAL_X, AutoAimTeleOp.RED_GOAL_Y, AutoAimTeleOp.GOAL_Z);
-        else     aim.setGoal(AutoAimTeleOp.BLUE_GOAL_X, AutoAimTeleOp.BLUE_GOAL_Y, AutoAimTeleOp.GOAL_Z);
+        isRed = red;
+        aim.setGoal(red, 1);
         feeder = new Feeder(hw);
     }
 

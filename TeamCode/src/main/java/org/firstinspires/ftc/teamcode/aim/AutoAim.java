@@ -25,6 +25,8 @@ public class AutoAim {
     private boolean enabled = true;
     private double lateralMissIn, rangeMissIn, allowedRange, allowedLateral;
     private boolean inZone = false;
+    private long rpmOkSinceNs = 0;      // when the flywheel last came within tolerance (0 = it isn't)
+    private boolean wheelSettled = false;
     /** Where the aim comes from: 0 = here (in zone), 1 = zone ahead, -1 = zone behind, 2 = no zone found. */
     private int aimSource = 0;
     private double zoneOffsetIn = 0;   // distance to the zone-entry point (+ ahead, - behind)
@@ -35,8 +37,22 @@ public class AutoAim {
         shooter = new Shooter(hw);
     }
 
+    /** true = the robot shoots at this goal from larger y (goal 2), false = from smaller y (goal 1). */
+    private boolean shootFromAbove = false;
+
     public void setGoal(double x, double y, double z) {
+        setGoal(x, y, z, false);
+    }
+
+    public void setGoal(double x, double y, double z, boolean fromAbove) {
         solver.setGoal(x, y, z);
+        shootFromAbove = fromAbove;
+        turret.resetAimRate();   // the aim point jumps
+    }
+
+    /** Aim at one of the four goals (see Goals). */
+    public void setGoal(boolean red, int goalNumber) {
+        setGoal(Goals.x(red), Goals.y(goalNumber), Goals.Z, Goals.shootFromAbove(goalNumber));
     }
 
     /** Turn auto-aim off (turret holds its last target, flywheel stops) e.g. while intaking. */
@@ -105,6 +121,15 @@ public class AutoAim {
         }
         shooter.update();
 
+        // --- flywheel at speed (and has been for FIRE_SETTLE_S, so the hood has settled)?
+        double tgt = shooter.targetRpm();
+        boolean rpmOk = enabled && tgt > 0
+                && Math.abs(shooter.rpm() - tgt) <= FIRE_RPM_TOLERANCE_FRAC * tgt;
+        long nowNs = System.nanoTime();
+        if (!rpmOk) rpmOkSinceNs = 0;
+        else if (rpmOkSinceNs == 0) rpmOkSinceNs = nowNs;
+        wheelSettled = rpmOk && (nowNs - rpmOkSinceNs) * 1e-9 >= FIRE_SETTLE_S;
+
         // --- predicted miss at the goal if a ball left right now
         double errRad = Math.toRadians(turret.errorDeg());
         lateralMissIn = sol.realDistance * Math.tan(errRad);
@@ -150,9 +175,10 @@ public class AutoAim {
                 && canScore(solver.solveFrom(bx + ux * s, py, h, loc.vx, loc.vy, loc.omega, -1));
     }
 
-    /** The zone ends at the goal: a robot whose y is beyond the goal's y is out (AimConfig). */
+    /** The zone ends ZONE_GOAL_GAP_Y_IN before the goal, on the side we shoot from (AimConfig). */
     private boolean notPastGoal(double robotY) {
-        return robotY <= solver.goalY() + ZONE_PAST_GOAL_Y_MARGIN_IN;
+        return shootFromAbove ? robotY >= solver.goalY() + ZONE_GOAL_GAP_Y_IN
+                              : robotY <= solver.goalY() - ZONE_GOAL_GAP_Y_IN;
     }
 
     // ------------------------------------------------------------------ manual trims / calibration
@@ -192,8 +218,7 @@ public class AutoAim {
     public String deleteCalibrationPoint() {
         if (sol == null) return "nothing to delete";
         double d = sol.distance;
-        double[][] s = AimCalibration.removeNear(SPEED_BIAS_TABLE, d);
-        if (s.length > 0) SPEED_BIAS_TABLE = s;              // never leave the speed table empty
+        SPEED_BIAS_TABLE = AimCalibration.removeNear(SPEED_BIAS_TABLE, d);   // empty = 1.0
         TURRET_TRIM_TABLE = AimCalibration.removeNear(TURRET_TRIM_TABLE, d);
         return String.format(java.util.Locale.US, "removed points near %.0f in. %s", d, AimCalibration.save());
     }
@@ -207,6 +232,7 @@ public class AutoAim {
     public boolean readyToFire() {
         return enabled
                 && inZone
+                && wheelSettled
                 && sol != null
                 && sol.converged
                 && sol.plan.feasible
@@ -235,6 +261,7 @@ public class AutoAim {
                 turret.targetDeg(), turret.angleDeg(), turret.errorDeg());
         t.addData("turret ff vel", "%.0f °/s%s", turret.targetVelDps(), turret.atLimit() ? "  AT LIMIT" : "");
         t.addData("flywheel tgt / now", "%.0f / %.0f rpm", shooter.targetRpm(), shooter.rpm());
+        t.addData("flywheel power / I / battery", shooter.powerReport());
         t.addData("exit speed / backspin", "%.0f in/s / %.0f rpm",
                 sol.plan.exitSpeed, ShotModel.ballBackspinRpm(shooter.rpm()));
         t.addData("release height", "%.2f in", sol.plan.exitHeightIn);
@@ -250,6 +277,10 @@ public class AutoAim {
             default: zone = "OUT: no zone along this line, aiming from here"; break;
         }
         t.addData("scoring zone", zone);
+        t.addData("flywheel at speed", wheelSettled ? "yes" : String.format(java.util.Locale.US,
+                "NO (%.1f %% off, need %.1f %%)",
+                100 * Math.abs(shooter.rpm() - shooter.targetRpm()) / Math.max(shooter.targetRpm(), 1),
+                100 * FIRE_RPM_TOLERANCE_FRAC));
         t.addData("READY", readyToFire());
     }
 }

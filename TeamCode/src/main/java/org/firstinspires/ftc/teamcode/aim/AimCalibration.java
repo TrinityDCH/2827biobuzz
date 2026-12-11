@@ -28,7 +28,9 @@ import static org.firstinspires.ftc.teamcode.aim.AimConfig.*;
  */
 public class AimCalibration {
 
-    public static final String FILE_NAME = "aim_calibration.csv";
+    // 2026-12-11: new file name = start the retune from scratch. The old points are still on the
+    // robot in /sdcard/FIRST/aim_calibration.csv (not read any more) if they are ever needed.
+    public static final String FILE_NAME = "aim_calibration_v2.csv";
 
     public static File file() {
         return new File(AppUtil.ROOT_FOLDER, FILE_NAME);   // /sdcard/FIRST/aim_calibration.csv
@@ -76,7 +78,7 @@ public class AimCalibration {
         } catch (IOException | NumberFormatException e) {
             return "could not read " + f + ": " + e.getMessage() + " (using AimConfig tables)";
         }
-        if (!speed.isEmpty()) SPEED_BIAS_TABLE = speed.toArray(new double[0][]);
+        SPEED_BIAS_TABLE = speed.toArray(new double[0][]);
         TURRET_TRIM_TABLE = turret.toArray(new double[0][]);
         return String.format(Locale.US, "loaded %d speed + %d turret points from %s",
                 speed.size(), turret.size(), f);

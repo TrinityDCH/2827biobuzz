@@ -50,6 +50,16 @@ public class Shooter {
 
     public double targetRpm() { return targetRpm; }
 
+    private double lastPower = 0;
+
+    /** Telemetry: power sent last loop, I term, battery volts. Diagnoses a flywheel that runs slow. */
+    public String powerReport() {
+        String why = lastPower >= 0.99 ? "  FULL POWER: motor can't go faster (battery / friction)"
+                : Math.abs(integral) >= FLYWHEEL_I_MAX - 1e-3 ? "  I AT CAP: raise FLYWHEEL_I_MAX" : "";
+        return String.format(java.util.Locale.US, "%.2f / %+.2f (cap %.2f) / %.1f V%s",
+                lastPower, integral, FLYWHEEL_I_MAX, battery.getVoltage(), why);
+    }
+
     /** Diagnostics: power sent, current drawn, and which hub/port the configured name maps to. */
     public String diagnostics() {
         return String.format("power %.2f  current %.2f A  port %d on %s",
@@ -76,6 +86,7 @@ public class Shooter {
         lastNanos = now;
         if (targetRpm <= 0) {
             integral = 0;
+            lastPower = 0;
             flywheel.setPower(0);
             return;
         }
@@ -97,7 +108,8 @@ public class Shooter {
             if (!((unclamped > 1 && err > 0) || (unclamped < 0 && err < 0))) integral = next;
             power = (ff + integral) * comp;
         }
-        flywheel.setPower(ShotModel.clamp(power, 0, 1));  // never brake the wheel with reverse power
+        lastPower = ShotModel.clamp(power, 0, 1);
+        flywheel.setPower(lastPower);  // never brake the wheel with reverse power
     }
 
     public void stop() {
